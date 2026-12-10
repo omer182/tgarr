@@ -2,7 +2,7 @@
 
 [![Test, build & push image](https://github.com/omer182/tgarr/actions/workflows/docker.yml/badge.svg)](https://github.com/omer182/tgarr/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/omer182)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/riothefirst)
 
 **tgarr is a self-hosted bridge between Telegram and the \*arr stack.** It turns the Telegram channels you are a
 member of into a source for Sonarr and Radarr: a Newznab indexer, a SABnzbd-compatible download client, and a web

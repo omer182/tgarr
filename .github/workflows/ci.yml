@@ -1,0 +1,23 @@
+# Test, build the image, and on a v* tag publish a release and announce it.
+# The pipeline itself is shared: https://github.com/omer182/.github/blob/main/.github/workflows/release.yml
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ci:
+    uses: omer182/.github/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+      packages: write
+    with:
+      node-version: ''
+      python-version: '3.12'
+      test-command: pip install -r requirements.txt pytest && python -m compileall -q app && pytest -q
+    secrets:
+      HS_RELEASE_SECRET: ${{ secrets.HS_RELEASE_SECRET }}

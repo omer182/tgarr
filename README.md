@@ -62,6 +62,8 @@ You -> Overseerr -> Sonarr -> Prowlarr -> tgarr (indexer)   answers from an inde
   onto Sonarr's episodes: as posted when the seasons fit, or counted continuously when a channel season is longer
   than Sonarr's (a channel's 18-episode "season 2" that is really TVDB seasons 2 and 3). Releases offered to Sonarr
   are always named in Sonarr's numbering.
+- **Names Plex can read.** Every episode reaches the library with an `S01E02` tag in its file name. Videos inside a
+  zip or rar pack are renamed before import too, since Plex skips names like `פרק 1.mp4`.
 - **Torrents first.** With Sonarr's delay profile set to prefer torrents and delay Usenet, your trackers get a head
   start and Telegram is the fallback. tgarr stamps each release with the time Sonarr first asked for it, so the
   delay counts from your request and not from the date of the Telegram post.

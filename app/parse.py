@@ -95,3 +95,16 @@ def guess(name: str, caption: str) -> dict:
 def safe(name: str) -> str:
     name = re.sub(r"[\\/:*?\"<>|']", "", name)
     return re.sub(r"\s+", ".", name.strip()).strip(".")
+
+
+def episode_name(title: str, season: int, episodes: list[int], height: int | None, ext: str) -> str:
+    """File name for an episode. Plex needs the S01E02 tag: it ignores names like "פרק 1.mp4"."""
+    eps = "-".join(f"E{e:02}" for e in episodes)
+    res = f".{height}p" if height else ""
+    return f"{safe(title)}.S{season:02}{eps}{res}.WEB-DL.Telegram{ext}"
+
+
+def tagged(name: str, season: int, episode: int) -> bool:
+    """True when the file name already carries this exact season and episode as an SxxEyy tag."""
+    m = re.search(r"(?i)(?<![a-z0-9])S(\d{1,2})[ ._-]?E(\d{1,4})(?!\d)", name)
+    return bool(m) and (int(m[1]), int(m[2])) == (season, episode)

@@ -3,13 +3,14 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import uuid
 from pathlib import Path, PurePath
 
 from . import arr, config, store, tg
-from .parse import safe
+from .parse import episode_name, safe
 
 log = logging.getLogger("tgarr.jobs")
 FILE = config.CONFIG_DIR / "jobs.json"
@@ -61,7 +62,7 @@ def dest_for(j: dict) -> Path:
         folder = config.TV_DIR / f"{show}.S{s:02}.Telegram"
         if j["episode"] is None:
             return folder / safe(j["name"])
-        return folder / f"{show}.S{s:02}E{j['episode']:02}{res}.WEB-DL.Telegram{ext}"
+        return folder / episode_name(t["title"], s, [j["episode"]], j.get("height"), ext)
     base = f"{safe(t['title'])}.{t.get('year') or ''}".rstrip(".")
     if j["file_kind"] == "archive":
         return config.MOVIE_DIR / f"{base}.Telegram" / safe(j["name"])
@@ -170,6 +171,7 @@ def _drop_part(j):
 
 async def extract(archive: Path) -> Path:
     out = archive.parent / (archive.stem + ".extracted")
+    shutil.rmtree(out, ignore_errors=True)  # a retry must not mix fresh files with ones an earlier try renamed
     out.mkdir(exist_ok=True)
     p = await asyncio.create_subprocess_exec("unar", "-q", "-f", "-D", "-o", str(out), str(archive),
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
@@ -243,7 +245,7 @@ async def run(j: dict):
     if j["kind"] == "tv":
         series = await arr.ensure_series(t["tvdbId"])
         single = j["file_kind"] == "video"
-        lib = await arr.import_episode(str(path), series, j["season"] if single else None,
+        lib = await arr.import_episode(str(path), series, j["season"],
                                        j["episode"] if single else None, j.get("height"), j.get("replace", False))
     else:
         movie = await arr.ensure_movie(t["tmdbId"])

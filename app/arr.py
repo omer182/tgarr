@@ -1,12 +1,15 @@
 """Sonarr / Radarr / Plex glue: lookup, ensure library entry, ManualImport (hardlink), Plex partial scan."""
 import asyncio
+import logging
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, parse
+
+log = logging.getLogger("tgarr.arr")
 
 
 class Arr:
@@ -170,10 +173,46 @@ async def library_files(kind: str, ext_id: int) -> dict:
     return {"inLibrary": True, "files": {"movie": info(mf)} if found[0].get("hasFile") and exists else {}}
 
 
+def guess_episodes(paths: list[str], by_num: dict, season: int | None) -> dict[str, list[int]]:
+    """Episode ids for files Sonarr could not read (Hebrew names). Season: file name, then its folder, then the
+    caller's, then the only one the show has. Files that claim the same episode are left out: one guess is wrong."""
+    seasons = {s for s, _ in by_num if s}
+    only = next(iter(seasons)) if len(seasons) == 1 else None
+    found = {}
+    for p in paths:
+        g = parse.guess(Path(p).name, "")
+        s = next((x for x in (g["season"], parse.explicit(Path(p).parent.name)[0], season, only) if x is not None), None)
+        if eid := by_num.get((s, g["episode"])):
+            found[p] = eid
+    ids = list(found.values())
+    return {p: [i] for p, i in found.items() if ids.count(i) == 1}
+
+
+def tag_file(path: str, title: str, numbers: list[tuple[int, int]], height: int | None) -> str:
+    """Rename a downloaded file (and subtitles named after it) to carry SxxEyy; returns the path to import."""
+    src = Path(path)
+    if not numbers:
+        return path
+    numbers = sorted(numbers)
+    season = numbers[0][0]
+    if parse.tagged(src.name, *numbers[0]):
+        return path
+    dest = src.with_name(parse.episode_name(title, season, [e for s, e in numbers if s == season], height, src.suffix))
+    if dest.exists():
+        raise RuntimeError(f"two files for the same episode: {src.name} and {dest.name}")
+    for f in list(src.parent.iterdir()):
+        if f != src and f.suffix.lower() in parse.SUB_EXT and f.name.startswith(src.stem + "."):
+            f.rename(f.with_name(dest.stem + f.name[len(src.stem):]))
+    src.rename(dest)
+    return str(dest)
+
+
 async def import_episode(path: str, series: dict, season: int | None, episode: int | None, height=None,
                          replace=False):
     """Hardlink-import a file (or every parsable file under a folder) into Sonarr.
-    Existing episode files are only replaced (Sonarr deletes the old one) when replace=True."""
+    Existing episode files are only replaced (Sonarr deletes the old one) when replace=True.
+    Sonarr keeps file names as they are, so files from an archive ("פרק 1.mp4") are renamed to S01E01 first:
+    Plex skips episodes it cannot read the number of. season alone is the fallback for names without one."""
     sid = series["id"]
     Path(series["path"]).mkdir(parents=True, exist_ok=True)  # Sonarr 500s if a new series folder is missing
     cands = await sonarr.req("GET", "/manualimport",
@@ -182,8 +221,10 @@ async def import_episode(path: str, series: dict, season: int | None, episode: i
         raise RuntimeError(f"Sonarr found no video in {path}")
     eps = await sonarr.req("GET", "/episode", params={"seriesId": sid})
     by_num = {(e["seasonNumber"], e["episodeNumber"]): e["id"] for e in eps}
+    num_of = {i: n for n, i in by_num.items()}
     old_file = {e["id"]: e.get("episodeFileId") or 0 for e in eps}
     quality = await sonarr.quality_for(height)
+    guessed = guess_episodes([c["path"] for c in cands if not c.get("episodes")], by_num, season)
     files = []
     for c in cands:
         if len(cands) == 1 and season is not None and episode is not None:
@@ -192,8 +233,9 @@ async def import_episode(path: str, series: dict, season: int | None, episode: i
                 raise RuntimeError(f"S{season:02}E{episode:02} does not exist in Sonarr for {series['title']}")
             ids = [eid]
         else:
-            ids = [e["id"] for e in c.get("episodes") or []]
+            ids = [e["id"] for e in c.get("episodes") or []] or guessed.get(c["path"], [])
             if not ids:
+                log.warning("no episode found for %s, skipped", c["path"])
                 continue
         files.append({"path": c["path"], "folderName": c.get("folderName", ""), "seriesId": sid, "episodeIds": ids,
                       "quality": quality or c["quality"], "languages": c.get("languages") or [],
@@ -204,6 +246,9 @@ async def import_episode(path: str, series: dict, season: int | None, episode: i
     existing = [i for f in files for i in f["episodeIds"] if old_file.get(i)]
     if existing and not replace:
         raise RuntimeError(f"{len(existing)} episode(s) already in the library; queue again with Replace on to overwrite")
+    for f in files:
+        res = height or f["quality"].get("quality", {}).get("resolution")
+        f["path"] = tag_file(f["path"], series["title"], [num_of[i] for i in f["episodeIds"] if i in num_of], res)
     await sonarr.run_command({"name": "ManualImport", "files": files, "importMode": "copy"})
     imported = {e["id"]: e for e in await sonarr.req("GET", "/episode", params={"seriesId": sid})}
     missing = [i for f in files for i in f["episodeIds"]
